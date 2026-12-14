@@ -1,31 +1,23 @@
 // AP Business with Personal Finance, Unit 2: Marketing.
-// Written from the teacher's Unit 2 Exam Review packet. This unit has no diagrams.
+// Written from the teacher's Unit 2 Exam Review packet. Used by js/marketing/app.js;
+// the lessons and chart questions are in js/marketing/lessons.js.
 
 window.UNIT = {
   id: "marketing",
   title: "Unit 2: Marketing",
   heading: "Unit 2 exam review: Marketing",
-  intro: "The exam is 25 multiple-choice questions (50 points) and 2 free-response questions (50 points). It tests applying concepts to real business scenarios and data. Anything you miss here comes back until you get it right twice in a row.",
+  intro: "The exam is 25 multiple-choice questions (50 points) and 2 free-response questions (50 points). It tests applying concepts to real business scenarios and data.",
   storageKey: "apbus.marketing",
-  vocab: true, // adds flashcards and a Vocabulary quiz built from GLOSSARY
-  notesHeading: "Study the review packet",
-  notesIntro: "The teacher's review packet, with the key words as blanks you can tap to reveal.",
-  modes: {
-    concept: { name: "Practice questions", desc: "Exam-style multiple choice: scenarios, data and key facts from the review packet." },
-    vocab: { name: "Vocabulary", desc: "Match each term with its definition. Choose \"Type the answer\" to practice recalling the term yourself." },
-    fill: { name: "Fill in the blank", desc: "Fill in the blanks in sentences from the review packet." },
-    mix: { name: "Mix", desc: "Every question type, shuffled." },
-  },
+  // color and icon identify a section everywhere it appears.
   sections: [
-    { id: "s21", name: "2.1 Customers" },
-    { id: "s22", name: "2.2 Consumer behavior" },
-    { id: "s23", name: "2.3 Research & data" },
-    { id: "s24", name: "2.4 Product" },
-    { id: "s25", name: "2.5 Pricing" },
-    { id: "s26", name: "2.6 Distribution" },
-    { id: "s27", name: "2.7 Promotion" },
-    { id: "math", name: "Formulas & math" },
-    { id: "frq", name: "FRQ task verbs" },
+    { id: "s21", name: "2.1 Customers", num: "2.1", short: "Customers", icon: "🎯", color: "#f25c3a", blurb: "Segmentation, target customers, acquisition cost and data risks." },
+    { id: "s22", name: "2.2 Consumer behavior", num: "2.2", short: "Consumer behavior", icon: "🧠", color: "#e08a00", blurb: "What shapes buying decisions, and Cialdini's seven principles of persuasion." },
+    { id: "s23", name: "2.3 Research & data", num: "2.3", short: "Research & data", icon: "📊", color: "#0ea371", blurb: "Four types of research, flawed data and reading charts." },
+    { id: "s24", name: "2.4 Product", num: "2.4", short: "Product", icon: "🚀", color: "#0aa5c2", blurb: "Product development, MVPs, value propositions and the life cycle." },
+    { id: "s25", name: "2.5 Pricing", num: "2.5", short: "Pricing", icon: "💵", color: "#3b7cf6", blurb: "Per-unit profit, four pricing strategies, pricing power and the law." },
+    { id: "s26", name: "2.6 Distribution", num: "2.6", short: "Distribution", icon: "🚚", color: "#7c5cf6", blurb: "Direct and indirect channels, and how businesses choose." },
+    { id: "s27", name: "2.7 Promotion", num: "2.7", short: "Promotion", icon: "📣", color: "#e0409a", blurb: "Five promotional tools, digital marketing and coordinated campaigns." },
+    { id: "frq", name: "FRQ task verbs", num: "FRQ", short: "Task verbs", icon: "✍️", color: "#52607a", blurb: "What identify, calculate, explain, analyze, recommend and justify each ask for." },
   ],
 };
 
@@ -145,7 +137,7 @@ window.ALIASES = {
   "Pie chart": ["pie graph", "pie"],
 };
 
-// a[0] is the correct answer; options are shuffled when asked.
+// a[0] is the correct answer; options are shuffled when asked. also: ["math"] puts a question in the math drill.
 window.CONCEPT_QUESTIONS = [
   // ===================== 2.1 Marketing to customers =====================
   { id: "c1", topic: "s21", q: "A gym groups its market by age, income and zip code. Which kind of segmentation is this?",
