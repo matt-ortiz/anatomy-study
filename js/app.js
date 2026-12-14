@@ -4,7 +4,7 @@
   // Each unit page loads its own data first: window.UNIT, DIAGRAMS, GLOSSARY, ALIASES, CONCEPT_QUESTIONS.
   const app = document.getElementById("app");
   const UNIT = window.UNIT;
-  const DIAGRAMS = window.DIAGRAMS;
+  const DIAGRAMS = window.DIAGRAMS || []; // a unit can have no diagrams
   const GLOSSARY = window.GLOSSARY;
   const ALIASES = window.ALIASES || {};
   const DIAG = Object.fromEntries(DIAGRAMS.map(d => [d.id, d]));
@@ -25,6 +25,14 @@
     mix:     { name: "Mix", desc: "Every question type, shuffled." },
   };
   if (!NOTES.length) delete MODES.fill;
+  if (!DIAGRAMS.length) { delete MODES.label; delete MODES.find; }
+  // UNIT.vocab splits the generated term/definition questions into their own "Vocabulary" mode.
+  if (UNIT.vocab) MODES.vocab = { name: "Vocabulary", desc: "Match each term with its definition." };
+  for (const [id, text] of Object.entries(UNIT.modes || {})) if (MODES[id]) Object.assign(MODES[id], text);
+  for (const id of ["fill", "mix"]) if (MODES[id]) { const m = MODES[id]; delete MODES[id]; MODES[id] = m; } // Vocabulary goes before these
+  const FIRST_MODE = Object.keys(MODES)[0];
+  const MATCH_SETS = window.MATCH_SETS || [];
+  const FRQS = window.FRQS || [];
 
   // ---------- Helpers ----------
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -54,7 +62,7 @@
   const PREFS_KEY = `${UNIT.storageKey}.prefs.v1`;
   let stats = store.get(STATS_KEY, {});
   let prefs = Object.assign(
-    { topics: TOPICS.map(t => t.id), mode: "label", style: "type", length: "20", showAnswered: true, retryMissed: true },
+    { topics: TOPICS.map(t => t.id), mode: FIRST_MODE, style: "type", length: "20", showAnswered: true, retryMissed: true },
     store.get(PREFS_KEY, {})
   );
   prefs.topics = prefs.topics.filter(id => TOPIC_NAME[id]);
@@ -62,7 +70,7 @@
   const seen = prefs.seenTopics || prefs.topics;
   TOPICS.forEach(t => { if (!seen.includes(t.id) && !prefs.topics.includes(t.id)) prefs.topics.push(t.id); });
   prefs.seenTopics = TOPICS.map(t => t.id);
-  if (!MODES[prefs.mode]) prefs.mode = "label";
+  if (!MODES[prefs.mode]) prefs.mode = FIRST_MODE;
 
   function record(key, correct) {
     const s = stats[key] || { right: 0, wrong: 0, streak: 0 };
@@ -95,16 +103,18 @@
     for (const term of quizTerms) {
       const { meaning, side } = GLOSSARY[term];
       const topic = side ? (side === "both" ? "anterior" : side) : GLOSSARY[term].topic;
-      const others = quizTerms.filter(t => t !== term && groupOf(t) === groupOf(term) && meaningOf(t) !== meaning);
+      let others = quizTerms.filter(t => t !== term && groupOf(t) === groupOf(term) && meaningOf(t) !== meaning);
+      // Small groups borrow wrong answers from the rest of the unit.
+      if (UNIT.vocab && others.length < 3) others = quizTerms.filter(t => t !== term && meaningOf(t) !== meaning);
       qs.push({
-        id: `mean:${term}`, topic,
+        id: `mean:${term}`, topic, vocab: true,
         q: `What does the term <strong>${esc(term)}</strong> refer to?`,
         answer: meaning,
         options: () => shuffle([meaning, ...sample(others, 3).map(meaningOf)]),
         explain: `${term}: ${meaning}.`,
       });
       qs.push({
-        id: `term:${term}`, topic,
+        id: `term:${term}`, topic, vocab: true, typed: !side,
         q: side ? `Which region is the <strong>${esc(meaning)}</strong>?` : `Which term means <strong>${esc(meaning)}</strong>?`,
         answer: term,
         options: () => shuffle([term, ...sample(others, 3)]),
@@ -113,7 +123,7 @@
       if (!side) continue;
       const sideAnswer = side === "both" ? "Both" : side === "anterior" ? "Anterior" : "Posterior";
       qs.push({
-        id: `side:${term}`, topic,
+        id: `side:${term}`, topic, vocab: true,
         q: `Where is the <strong>${esc(term)}</strong> region labeled: the anterior view, the posterior view or both?`,
         answer: sideAnswer,
         options: () => ["Anterior", "Posterior", "Both"],
@@ -253,7 +263,9 @@
   // diagrams (optional) narrows diagram questions to specific diagrams, e.g. from the study view.
   function buildSession({ topics, mode, length, diagrams }) {
     const labelItems = LABEL_ITEMS.filter(it => (diagrams ? diagrams.includes(it.d) : topics.includes(it.topic)));
-    const mcItems = diagrams ? [] : QUESTIONS.filter(q => inTopics(q, topics)).map(q => ({ type: "mc", key: `Q:${q.id}`, q }));
+    const mcAll = diagrams ? [] : QUESTIONS.filter(q => inTopics(q, topics)).map(q => ({ type: "mc", key: `Q:${q.id}`, q }));
+    // With a Vocabulary mode, "Concepts" is only the written questions.
+    const mcItems = MODES.vocab && mode === "concept" ? mcAll.filter(it => !it.q.vocab) : mcAll;
     const fillItems = diagrams ? [] : FILL_ITEMS.filter(it => inTopics(it, topics));
     const limit = length === "all" ? Infinity : Number(length);
     const topicOrder = it => DIAG_ORDER[it.d];
@@ -267,6 +279,9 @@
       items = regroupShuffled(items);
     } else if (mode === "concept") {
       items = sample(mcItems, limit);
+    } else if (mode === "vocab") {
+      // When typing, only "which term means…" can be asked.
+      items = sample(mcAll.filter(it => it.q.vocab && (prefs.style !== "type" || it.q.typed)), limit);
     } else if (mode === "fill") {
       items = sample(fillItems, limit);
     } else {
@@ -329,7 +344,9 @@
 
   function go(screen, arg) {
     if (screen !== "quiz") quiz = null;
-    ({ home: renderHome, study: renderStudy, notes: renderNotes, results: renderResults }[screen] || renderHome)(arg);
+    app.oninput = null;
+    cardKeys = null;
+    ({ home: renderHome, study: renderStudy, notes: renderNotes, results: renderResults, cards: renderCards, match: renderMatch, frq: renderFrq }[screen] || renderHome)(arg);
     window.scrollTo(0, 0);
   }
 
@@ -365,6 +382,13 @@
       : DIAGRAM_TOPICS.map(t => `<h3 class="tile-group">${esc(t.name)}</h3>
           <div class="study-tiles">${diagramsIn(t.id).map(d => tile(d, d.title)).join("")}</div>`).join("");
 
+    const tools = [];
+    if (UNIT.vocab) tools.push(["cards", "🃏", "Flashcards", `${CARD_TERMS.length} terms. Flip each card, then sort it into "Got it" or "Still learning."`]);
+    if (MATCH_SETS.length) tools.push(["match", "🧩", "Matching game", `${MATCH_SETS.length} sets. Pair each term with its example or definition.`]);
+    if (FRQS.length) tools.push(["frq", "✍️", "Free-response practice", `${FRQS.length} practice FRQs. Write your answer, then compare it with a model answer.`]);
+    // Modes where the answer can be typed or picked.
+    const styled = ["label", "vocab", "fill"].filter(id => MODES[id]);
+
     const topicChips = TOPICS.map(t =>
       `<button class="chip" data-topic="${t.id}" aria-pressed="${prefs.topics.includes(t.id)}">${t.name}</button>`).join("");
     const modeChips = Object.entries(MODES).map(([id, m]) =>
@@ -383,15 +407,23 @@
       </section>
       <div class="home-grid">
         <div>
+          ${DIAGRAMS.length ? `
           <section class="card">
             <h2>Study the diagrams</h2>
             <p class="muted" style="font-size:.92rem">Tap a label to hide it or show it and test yourself.</p>
             ${tiles}
-          </section>
+          </section>` : ""}
+          ${tools.length ? `
+          <section class="card">
+            <h2>Ways to study</h2>
+            <div class="tool-list">${tools.map(([id, icon, name, desc]) => `<button class="tool" data-tool="${id}">
+              <span class="tool-icon" aria-hidden="true">${icon}</span>
+              <span><span class="tool-name">${name}</span><span class="tool-desc">${desc}</span></span></button>`).join("")}</div>
+          </section>` : ""}
           ${NOTES.length ? `
           <section class="card">
-            <h2>Study the slide notes</h2>
-            <p class="muted" style="font-size:.92rem">The written part of each slide, with the key words as blanks you can tap to reveal.</p>
+            <h2>${esc(UNIT.notesHeading || "Study the slide notes")}</h2>
+            <p class="muted" style="font-size:.92rem">${esc(UNIT.notesIntro || "The written part of each slide, with the key words as blanks you can tap to reveal.")}</p>
             <div class="btn-row">${NOTES.map(deck => {
               const keys = FILL_ITEMS.filter(it => it.deck === deck.id).map(it => it.key);
               return `<button class="btn notes-btn" data-notes="${deck.id}">${esc(deck.title)}
@@ -417,8 +449,8 @@
             <div class="chips">${modeChips}</div>
             <div class="mode-desc">${MODES[prefs.mode].desc}</div>
           </div>
-          <div class="field" ${["label", "fill", "mix"].includes(prefs.mode) ? "" : "hidden"}>
-            <span class="field-label">How to answer ${MODES.fill ? "\"Label it\" and \"Slide notes\"" : "\"Label it\""} questions</span>
+          <div class="field" ${[...styled, "mix"].includes(prefs.mode) ? "" : "hidden"}>
+            <span class="field-label">How to answer ${styled.map(id => `"${MODES[id].name}"`).join(" and ")} questions</span>
             <div class="chips">${styleChips}</div>
           </div>
           <div class="field">
@@ -440,6 +472,7 @@
       if (!t) return;
       if (t.dataset.study) return go("study", t.dataset.study);
       if (t.dataset.notes) return go("notes", t.dataset.notes);
+      if (t.dataset.tool) return go(t.dataset.tool);
       if (t.dataset.topic) {
         const id = t.dataset.topic;
         prefs.topics = prefs.topics.includes(id) ? prefs.topics.filter(x => x !== id) : TOPICS.map(x => x.id).filter(x => x === id || prefs.topics.includes(x));
@@ -577,6 +610,230 @@
     draw();
   }
 
+  // ---------- Flashcards ----------
+  // One card per glossary term. "Got it" cards are remembered on this device.
+  const CARD_TERMS = Object.keys(GLOSSARY).filter(t => GLOSSARY[t].topic && GLOSSARY[t].quiz !== false);
+  const CARDS_KEY = `${UNIT.storageKey}.cards.v1`;
+
+  function renderCards() {
+    let known = new Set(store.get(CARDS_KEY, []).filter(t => GLOSSARY[t]));
+    let topic = "all", defFirst = false, flipped = false;
+    let queue = [];
+    const inTopic = t => topic === "all" || GLOSSARY[t].topic === topic;
+    const deal = () => { queue = shuffle(CARD_TERMS.filter(t => inTopic(t) && !known.has(t))); flipped = false; };
+    const save = () => store.set(CARDS_KEY, [...known]);
+    deal();
+
+    const draw = () => {
+      const all = CARD_TERMS.filter(inTopic);
+      const done = all.filter(t => known.has(t)).length;
+      const tabs = [{ id: "all", name: "All" }, ...TOPICS.filter(t => CARD_TERMS.some(x => GLOSSARY[x].topic === t.id))].map(t =>
+        `<button class="tab" role="tab" data-topic="${t.id}" aria-selected="${t.id === topic}">${esc(t.name)}</button>`).join("");
+      const term = queue[0];
+      let body;
+      if (!term) {
+        body = `<section class="card flash-done">
+            <h2>${all.length ? "You know every card in this stack 🎉" : "No cards here"}</h2>
+            <p class="muted">Start over to go through them again, or try the Vocabulary quiz to check that they stuck.</p>
+            <div class="btn-row"><button class="btn btn-primary" data-restart>Start over</button><button class="btn" data-action="home">Back to home</button></div>
+          </section>`;
+      } else {
+        const g = GLOSSARY[term];
+        const def = `<div class="flash-def">${esc(g.meaning.charAt(0).toUpperCase() + g.meaning.slice(1))}</div>${g.ex ? `<div class="flash-ex">${esc(g.ex)}</div>` : ""}`;
+        const name = `<div class="flash-term">${esc(term)}</div>`;
+        const front = defFirst ? def : name, back = defFirst ? name : def;
+        body = `<button class="flashcard${flipped ? " flipped" : ""}" data-flip aria-live="polite">
+            <span class="flash-side">${flipped ? (defFirst ? "Term" : "Definition") : (defFirst ? "Definition" : "Term")} · ${esc(TOPIC_NAME[g.topic])}</span>
+            ${flipped ? `<div class="flash-front-small">${front}</div>${back}` : front}
+            <span class="flash-hint">${flipped ? "" : "Tap to flip"}</span>
+          </button>
+          <div class="flash-actions">
+            <button class="btn" data-again ${flipped ? "" : "disabled"}>Still learning</button>
+            <button class="btn btn-primary" data-got ${flipped ? "" : "disabled"}>Got it</button>
+          </div>
+          <p class="hint">Say the answer in your head first, then flip. Space flips; ← still learning, → got it.</p>`;
+      }
+      app.innerHTML = `
+        <div class="tabs" role="tablist">${tabs}</div>
+        <div class="flash-wrap">
+          <div class="progress">
+            <div class="progress-text"><span>${queue.length} left in this stack</span><span>${done} of ${all.length} known</span></div>
+            <div class="bar"><span style="width:${all.length ? done / all.length * 100 : 0}%"></span></div>
+          </div>
+          ${body}
+          <div class="study-tools flash-tools">
+            <button class="chip" data-def-first aria-pressed="${defFirst}">Show definition first</button>
+            ${done && term ? `<button class="link" data-restart>Start over</button>` : ""}
+          </div>
+        </div>`;
+    };
+
+    const act = what => {
+      if (what === "flip") { if (!queue.length) return; flipped = !flipped; }
+      else if (!flipped || !queue.length) return;
+      else if (what === "got") { known.add(queue.shift()); save(); flipped = false; }
+      else if (what === "again") {
+        const t = queue.shift();
+        queue.splice(Math.min(queue.length, 4), 0, t); // comes back a few cards later
+        flipped = false;
+      }
+      draw();
+    };
+    cardKeys = e => {
+      if (e.key === " " || e.key === "Enter") {
+        if (document.activeElement?.tagName === "BUTTON") return; // the focused button handles it
+        e.preventDefault(); act("flip");
+      }
+      else if (e.key === "ArrowRight") act("got");
+      else if (e.key === "ArrowLeft") act("again");
+    };
+    app.onclick = e => {
+      const t = e.target.closest("button");
+      if (!t) return;
+      if (t.hasAttribute("data-flip")) return act("flip");
+      if (t.hasAttribute("data-got")) return act("got");
+      if (t.hasAttribute("data-again")) return act("again");
+      if (t.dataset.topic) { topic = t.dataset.topic; deal(); }
+      else if (t.hasAttribute("data-def-first")) { defFirst = !defFirst; flipped = false; }
+      else if (t.hasAttribute("data-restart")) { CARD_TERMS.filter(inTopic).forEach(x => known.delete(x)); save(); deal(); }
+      else return;
+      draw();
+    };
+    draw();
+  }
+  let cardKeys = null; // keyboard handler while the flashcards are open
+  document.addEventListener("keydown", e => {
+    if (!cardKeys || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!app.querySelector(".flash-wrap")) { cardKeys = null; return; }
+    cardKeys(e);
+  });
+
+  // ---------- Matching game ----------
+  function renderMatch(setId) {
+    const set = MATCH_SETS.find(s => s.id === setId) || MATCH_SETS[0];
+    const idx = MATCH_SETS.indexOf(set);
+    const pick = r => (Array.isArray(r) ? r[Math.floor(Math.random() * r.length)] : r);
+    let lefts, rights, sel, matched, misses, wrong;
+    const deal = () => {
+      const pairs = set.pairs.map(([l, r], i) => ({ i, l, r: pick(r) }));
+      lefts = shuffle(pairs); rights = shuffle(pairs);
+      sel = null; matched = new Set(); misses = 0; wrong = null;
+    };
+    deal();
+
+    const draw = () => {
+      const done = matched.size === set.pairs.length;
+      const col = (items, side) => items.map(p => {
+        const cls = matched.has(p.i) ? " matched" : side === "l" && sel === p.i ? " selected" : side === "r" && wrong === p.i ? " wrong" : "";
+        return `<button class="match-item${cls}" data-side="${side}" data-i="${p.i}" ${matched.has(p.i) ? "disabled" : ""}>${esc(side === "l" ? p.l : p.r)}</button>`;
+      }).join("");
+      app.innerHTML = `
+        <div class="diagram-picker">
+          <button class="btn" data-set="${MATCH_SETS[(idx + MATCH_SETS.length - 1) % MATCH_SETS.length].id}" aria-label="Previous set">‹</button>
+          <select id="match-select" aria-label="Choose a set">${MATCH_SETS.map(s =>
+            `<option value="${s.id}" ${s.id === set.id ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</select>
+          <button class="btn" data-set="${MATCH_SETS[(idx + 1) % MATCH_SETS.length].id}" aria-label="Next set">›</button>
+        </div>
+        <section class="card match-card">
+          <p class="muted" style="font-size:.92rem">Tap a ${esc(set.left.toLowerCase())} on the left, then its match on the right. ${matched.size} of ${set.pairs.length} matched${misses ? ` · ${misses} miss${misses === 1 ? "" : "es"}` : ""}</p>
+          <div class="match-grid">
+            <div class="match-col"><div class="match-head">${esc(set.left)}</div>${col(lefts, "l")}</div>
+            <div class="match-col"><div class="match-head">${esc(set.right)}</div>${col(rights, "r")}</div>
+          </div>
+          ${done ? `<div class="feedback good" role="status"><div class="verdict">${misses ? `All matched, with ${misses} miss${misses === 1 ? "" : "es"}` : "Perfect! All matched with no misses 🎉"}</div></div>
+            <div class="panel-actions">
+              <button class="btn" data-again>Play again</button>
+              <button class="btn btn-primary" data-set="${MATCH_SETS[(idx + 1) % MATCH_SETS.length].id}">Next set</button>
+            </div>` : ""}
+        </section>`;
+      app.querySelector("#match-select").onchange = e => go("match", e.target.value);
+    };
+
+    app.onclick = e => {
+      const t = e.target.closest("button");
+      if (!t) return;
+      if (t.dataset.set) return go("match", t.dataset.set);
+      if (t.hasAttribute("data-again")) deal();
+      else if (t.dataset.side === "l") { sel = +t.dataset.i; wrong = null; }
+      else if (t.dataset.side === "r") {
+        if (sel == null) return;
+        // Two rows can share the same text on the right; either one counts.
+        const i = +t.dataset.i, want = rights.find(p => p.i === sel).r, got = rights.find(p => p.i === i).r;
+        if (i === sel || want === got) { matched.add(sel); sel = null; wrong = null; }
+        else { misses++; wrong = i; }
+      } else return;
+      const y = window.scrollY;
+      draw();
+      window.scrollTo(0, y);
+    };
+    draw();
+  }
+
+  // ---------- Free-response practice ----------
+  // Self-checked: write an answer, then open the model answer and the grader's checklist.
+  const FRQ_KEY = `${UNIT.storageKey}.frq.v1`;
+  function renderFrq(frqId) {
+    const frq = FRQS.find(f => f.id === frqId) || FRQS[0];
+    const saved = store.get(FRQ_KEY, {});
+    const verbs = Object.keys(GLOSSARY).filter(t => GLOSSARY[t].topic === "frq");
+    const tabs = FRQS.map(f =>
+      `<button class="tab" role="tab" data-frq="${f.id}" aria-selected="${f.id === frq.id}">${esc(f.title)}</button>`).join("");
+    const paras = list => (list || []).map(p => `<p>${esc(p)}</p>`).join("");
+    const table = frq.table ? `<div class="table-wrap"><table class="data-table">
+        <thead><tr>${frq.table.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>${frq.table.rows.map(r => `<tr>${r.map((c, i) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join("")}</tr>`).join("")}</tbody>
+      </table></div>` : "";
+    const parts = frq.parts.map((p, i) => `
+      <section class="card frq-part">
+        <div class="frq-verb">${String.fromCharCode(97 + i)}. ${esc(p.verb)}</div>
+        <div class="prompt">${esc(p.prompt)}</div>
+        <textarea class="frq-answer" data-part="${i}" rows="4" placeholder="Write your answer here…" aria-label="Your answer to part ${String.fromCharCode(97 + i)}">${esc(saved[`${frq.id}:${i}`] || "")}</textarea>
+        <details class="frq-model">
+          <summary>Show a model answer</summary>
+          <p>${esc(p.model)}</p>
+          <div class="frq-check-head">Check your answer. Did you…</div>
+          <ul class="frq-checks">${p.checks.map(c => `<li><label><input type="checkbox"> ${esc(c)}</label></li>`).join("")}</ul>
+        </details>
+      </section>`).join("");
+    app.innerHTML = `
+      <div class="tabs" role="tablist">${tabs}</div>
+      <div class="frq-layout">
+        <div>
+          <section class="card frq-scenario">
+            <h2>${esc(frq.title)}</h2>
+            ${paras(frq.scenario)}${table}${paras(frq.after)}
+          </section>
+          ${verbs.length ? `<details class="card frq-verbs">
+            <summary>What each task verb is asking for</summary>
+            <ul>${verbs.map(v => `<li><strong>${esc(v)}:</strong> ${esc(meaningOf(v))}.</li>`).join("")}</ul>
+          </details>` : ""}
+        </div>
+        <div>
+          ${parts}
+          <p class="muted" style="font-size:.88rem">Your answers are saved on this device. Write first, then open the model answer; a different answer can still earn the points if it hits everything on the checklist.</p>
+          <button class="link" data-clear>Clear my answers to this FRQ</button>
+        </div>
+      </div>`;
+    app.oninput = e => {
+      const t = e.target.closest(".frq-answer");
+      if (!t) return;
+      const all = store.get(FRQ_KEY, {});
+      all[`${frq.id}:${t.dataset.part}`] = t.value;
+      store.set(FRQ_KEY, all);
+    };
+    app.onclick = e => {
+      const t = e.target.closest("button");
+      if (!t) return;
+      if (t.dataset.frq) return go("frq", t.dataset.frq);
+      if (t.hasAttribute("data-clear") && confirm("Clear what you wrote for this FRQ?")) {
+        const all = store.get(FRQ_KEY, {});
+        frq.parts.forEach((_, i) => delete all[`${frq.id}:${i}`]);
+        store.set(FRQ_KEY, all);
+        go("frq", frq.id);
+      }
+    };
+  }
+
   // ---------- Quiz ----------
   function startQuiz(items, kind) {
     if (!items.length) return go("home");
@@ -622,7 +879,7 @@
       app.innerHTML = `${head}
         <div class="quiz-layout">
           <section class="card panel">
-            <div class="topic-tag">${esc(deck.title)} · Slide notes${retryTag}</div>
+            <div class="topic-tag">${esc(deck.title)} · ${MODES.fill.name}${retryTag}</div>
             <div class="slide-title">${esc(slide.title)}</div>
             <div class="prompt fill-sentence" id="sentence">${fillSentence(it, `<span class="fill-blank">?</span>`)}</div>
             ${body}
@@ -630,14 +887,23 @@
           </section>
         </div>`;
     } else if (it.type === "mc") {
-      const opts = it.q.options();
-      quiz.current.choices = opts;
+      let body;
+      if (it.q.typed && MODES.vocab && quiz.style === "type") {
+        body = `<form class="answer-row" id="answer-form" autocomplete="off">
+            <input class="answer-input" id="answer" type="text" placeholder="Type the term…" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="Your answer">
+            <button class="btn btn-primary" type="submit">Check</button>
+          </form>
+          <div class="panel-actions"><button class="btn btn-ghost" data-giveup>I don't know</button></div>`;
+      } else {
+        quiz.current.choices = it.q.options();
+        body = choicesHTML(quiz.current.choices);
+      }
       app.innerHTML = `${head}
         <div class="quiz-layout">
           <section class="card panel">
-            <div class="topic-tag">${TOPIC_NAME[it.q.topic]}${retryTag}</div>
+            <div class="topic-tag">${TOPIC_NAME[it.q.topic]}${it.q.vocab && MODES.vocab ? ` · ${MODES.vocab.name}` : ""}${retryTag}</div>
             <div class="prompt">${it.q.q}</div>
-            ${choicesHTML(opts)}
+            ${body}
             <div id="feedback"></div>
           </section>
         </div>`;
@@ -762,6 +1028,10 @@
       const m = matchFill(val, fillBlank(it).answers);
       return answer(!!m, { typed: val, close: m === "close" });
     }
+    if (it.type === "mc") {
+      const m = matchTerm(val, it.q.answer);
+      return answer(!!m, { typed: val, close: m === "close" });
+    }
     const d = DIAG[it.d];
     const term = d.labels[it.i].term;
     const m = matchTerm(val, term, d);
@@ -815,6 +1085,13 @@
         if (val === it.q.answer) b.classList.add("correct");
         else if (i === info.pickedIdx) b.classList.add("wrong");
       });
+      const input = app.querySelector("#answer");
+      if (input) {
+        input.disabled = true;
+        app.querySelectorAll("#answer-form button").forEach(b => (b.disabled = true));
+        app.querySelectorAll(".panel-actions").forEach(el => el.remove());
+        if (info.typed && !correct) extra = `You wrote “${esc(info.typed)}”.`;
+      }
     } else {
       const d = DIAG[it.d];
       term = d.labels[it.i].term;
