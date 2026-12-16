@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-UNITS = ["body", "skeletal"]
+UNITS = ["body", "skeletal", "nervous"]
 GRAY = (217, 217, 217)
 
 

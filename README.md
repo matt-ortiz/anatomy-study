@@ -5,6 +5,7 @@ A static study site for AP Biology anatomy units and AP Business. It has no buil
 ## Units
 | Page | Covers |
 |---|---|
+| `nervous.html` | **Nervous System**: neurons and support cells, nerve impulses and reflexes, the brain, protection and the spinal cord, and the peripheral and autonomic nervous systems (23 diagrams, about 210 written questions and 320 fill-in-the-blank slide notes from the three class decks). It also has an illustrated study guide and its own look; see "The nervous system unit" below. Labels the teacher covered with dark gray boxes are grayed out and aren't quizzed. |
 | `skeletal.html` | **Skeletal System**: bone structure, bone shapes, microscopic bone, fractures and repair, the skeleton, spine, skull, sinuses, rib cage, limbs, pelvis, joint classes, synovial joints and the knee (22 diagrams, about 150 concept questions and fill-in-the-blank slide notes). Parts the teacher grayed out on her slides are grayed out here too and aren't quizzed. |
 | `marketing.html` | **AP Business Unit 2: Marketing**: customers, consumer behavior, market research, product, pricing, distribution and promotion, written from the teacher's review packet. It's a guided course with its own app; see "The marketing course" below. |
 | `body.html` | **Body Orientation**: anterior and posterior landmarks, body planes and body cavities (4 diagrams) |
@@ -21,6 +22,16 @@ A static study site for AP Biology anatomy units and AP Business. It has no buil
 - **Show answered:** a toggle during diagram questions that colors labels already answered in the quiz. Green means right on the first try, orange means right on a retry and red means missed.
 - **Repeat missed questions:** a home-page setting, on by default. A missed question comes back 3 questions later until it's answered right. Scores count first tries only.
 - **Missed items:** across sessions, anything answered wrong shows up under "Review what you missed" until it's answered right twice in a row. Progress is saved in the browser's localStorage, per device and per unit.
+
+## The nervous system unit
+`nervous.html` runs the shared quiz app, plus three things of its own:
+- **Study guide:** six short chapters (`js/nervous/guide.js`) that explain the unit with the teacher's key phrases in bold: a tappable map of the divisions, a step-by-step nerve impulse animation, comparison tables and memory hooks. Each chapter ends with buttons to study its diagrams or take a 10-question quiz on it. Lines labeled "Memory hook" are study aids; everything else is from the slides.
+- **Teacher's list:** the home page lists the slides marked "on the test" and the starred slides, each linking to its diagram or guide chapter.
+- **Its own look:** `css/nervous.css`, applied on top of `css/styles.css` to `body.neuro`. The heading font loads from Google Fonts.
+
+The guide plugs into the shared app through `window.UNIT_GUIDE` (see "Unit guide" in `js/app.js`); any unit can add one. This unit also splits its data across files: `content.js` (settings, term meanings, accepted answers), `questions.js` (written questions) and `notes.js` (slide notes).
+
+On the spinal cord cross section, `source/nervous/spinal-cord-section.png` is the textbook figure with the two labels the teacher drew on her slide added (ventral median fissure, dorsal median sulcus).
 
 ## The marketing course
 `marketing.html` doesn't use the shared quiz app. It runs `js/marketing/app.js`, which is built around learning the material rather than labeling diagrams:
@@ -53,7 +64,7 @@ Pushing to `main` redeploys GitHub Pages automatically.
 ## Project layout
 | Path | What it is |
 |---|---|
-| `index.html`, `body.html`, `skeletal.html` | Hub and unit pages |
+| `index.html`, `body.html`, `skeletal.html`, `nervous.html` | Hub and unit pages |
 | `css/`, `js/app.js` | Shared styles, and the quiz app used by the anatomy units |
 | `js/<unit>/content.js` | Unit settings (sections, storage key), term meanings, accepted alternate answers and concept questions. **Edit this to add questions.** |
 | `js/<unit>/diagrams.js` | Generated label positions. Don't edit it by hand. |

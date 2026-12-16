@@ -329,13 +329,38 @@
 
   function go(screen, arg) {
     if (screen !== "quiz") quiz = null;
-    ({ home: renderHome, study: renderStudy, notes: renderNotes, results: renderResults }[screen] || renderHome)(arg);
+    ({ home: renderHome, study: renderStudy, notes: renderNotes, results: renderResults, guide: renderGuide }[screen] || renderHome)(arg);
     window.scrollTo(0, 0);
   }
 
   document.addEventListener("click", e => {
     if (e.target.closest('[data-action="home"]')) go("home");
   });
+
+  // ---------- Unit guide (optional) ----------
+  // A unit can load a script that sets window.UNIT_GUIDE = { heroHTML(api), homeHTML(api), render(app, chapter, api) }
+  // to add its own hero, home cards and study-guide screens. Buttons with data-guide="<chapter>" open the guide.
+  const GUIDE = window.UNIT_GUIDE || null;
+  const guideApi = {
+    esc,
+    home: () => go("home"),
+    open: chapter => go("guide", chapter),
+    study: dId => go("study", dId),
+    quizTopic: topic => startQuiz(buildSession({ topics: [topic], mode: "mix", length: "10" }), "quiz"),
+    diagramsIn,
+    counts: () => ({ diagrams: DIAGRAMS.length, labels: LABEL_ITEMS.length, questions: QUESTIONS.length, blanks: FILL_ITEMS.length }),
+    progress: topic => {
+      const keys = [...LABEL_ITEMS.filter(it => !topic || it.topic === topic).map(it => it.key),
+        ...QUESTIONS.filter(q => !topic || inTopics(q, [topic])).map(q => `Q:${q.id}`),
+        ...FILL_ITEMS.filter(it => !topic || inTopics(it, [topic])).map(it => it.key)];
+      return { done: keys.filter(isMastered).length, total: keys.length };
+    },
+  };
+  function renderGuide(chapter) {
+    if (!GUIDE) return renderHome();
+    app.onclick = null;
+    GUIDE.render(app, chapter, guideApi);
+  }
 
   // ---------- Home ----------
   function renderHome() {
@@ -377,10 +402,11 @@
       `<button class="chip" data-length="${n}" aria-pressed="${prefs.length === n}">${n === "all" ? "All" : n}</button>`).join("");
 
     app.innerHTML = `
-      <section class="hero">
+      ${GUIDE && GUIDE.heroHTML ? GUIDE.heroHTML(guideApi) : `<section class="hero">
         <h1>${esc(UNIT.heading)}</h1>
         <p>${esc(UNIT.intro)}</p>
-      </section>
+      </section>`}
+      ${GUIDE && GUIDE.homeHTML ? GUIDE.homeHTML(guideApi) : ""}
       <div class="home-grid">
         <div>
           <section class="card">
@@ -439,6 +465,7 @@
       const t = e.target.closest("button");
       if (!t) return;
       if (t.dataset.study) return go("study", t.dataset.study);
+      if (t.dataset.guide != null) return go("guide", t.dataset.guide);
       if (t.dataset.notes) return go("notes", t.dataset.notes);
       if (t.dataset.topic) {
         const id = t.dataset.topic;
